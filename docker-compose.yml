@@ -1,0 +1,11 @@
+services:
+  filebox:
+    build: .
+    ports:
+      - "3100:3100"
+    volumes:
+      # アップロードされたファイルはホスト側の ./data に保存される。
+      # 初回起動前に作成しておくと所有者が自分のユーザーになる:
+      #   mkdir -p data
+      - ./data:/data
+    restart: unless-stopped

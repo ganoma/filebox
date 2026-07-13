@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FileBox</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --border: #e2e5ea;
+    --text: #1f2430;
+    --muted: #6b7280;
+    --accent: #2563eb;
+    --accent-bg: #eff4ff;
+    --danger: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header .count { color: var(--muted); font-size: 13px; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 60px; }
+
+  #dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    background: var(--card);
+    padding: 28px 20px;
+    text-align: center;
+    color: var(--muted);
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  #dropzone.dragover { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
+  #dropzone strong { color: var(--text); display: block; margin-bottom: 6px; font-size: 15px; }
+  #dropzone.dragover strong { color: var(--accent); }
+  #status { margin: 10px 2px; font-size: 13px; color: var(--muted); min-height: 18px; }
+  #status.error { color: var(--danger); }
+
+  #toolbar { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+  #search {
+    width: 100%;
+    padding: 9px 14px;
+    font-size: 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--text);
+  }
+  #search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #tagbar { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag {
+    display: inline-block;
+    font-size: 12px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--accent-bg);
+    color: var(--accent);
+    border: 1px solid transparent;
+    cursor: pointer;
+    user-select: none;
+  }
+  .tag.active { background: var(--accent); color: #fff; }
+  .tag.small { font-size: 11px; padding: 1px 8px; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  th, td { padding: 10px 14px; text-align: left; font-size: 14px; border-top: 1px solid var(--border); vertical-align: top; }
+  thead th { border-top: none; background: #fafbfc; color: var(--muted); font-size: 12px; font-weight: 600; }
+  td.name a.filelink { color: var(--accent); text-decoration: none; font-weight: 500; word-break: break-all; }
+  td.name a.filelink:hover { text-decoration: underline; }
+  td.name .meta-line { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  td.name .memo { color: var(--muted); font-size: 12px; word-break: break-all; }
+  td.size, td.mtime { color: var(--muted); white-space: nowrap; }
+  td.actions { white-space: nowrap; text-align: right; }
+  td.actions a, td.actions button {
+    font-size: 12px;
+    margin-left: 6px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    text-decoration: none;
+    cursor: pointer;
+  }
+  td.actions button.delete { color: var(--danger); }
+  td.actions a:hover, td.actions button:hover { background: var(--bg); }
+  #empty { text-align: center; color: var(--muted); padding: 30px; }
+
+  /* modal shells (preview + edit) */
+  .overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 20, 30, .65);
+    z-index: 10;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .overlay.open { display: flex; }
+
+  #panel {
+    background: var(--card);
+    border-radius: 12px;
+    width: min(1100px, 100%);
+    height: min(85vh, 100%);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #panel-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  #panel-title { font-size: 14px; font-weight: 600; flex: 1; word-break: break-all; }
+  #panel-head a, #panel-head button {
+    font-size: 12px;
+    padding: 5px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    text-decoration: none;
+    cursor: pointer;
+  }
+  #panel-body {
+    flex: 1;
+    overflow: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #23272f;
+  }
+  #panel-body.light { background: var(--card); align-items: stretch; }
+  #panel-body img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #panel-body video, #panel-body audio { max-width: 100%; max-height: 100%; }
+  #panel-body iframe { width: 100%; height: 100%; border: none; background: #fff; }
+  #panel-body pre {
+    margin: 0;
+    padding: 16px;
+    width: 100%;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 13px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    overflow: auto;
+  }
+  #panel-body .fallback { color: #cbd2dc; text-align: center; padding: 40px; }
+  #panel-body .fallback a { color: #8ab4ff; }
+
+  #editbox {
+    background: var(--card);
+    border-radius: 12px;
+    width: min(520px, 100%);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  #editbox h2 { margin: 0; font-size: 15px; word-break: break-all; }
+  #editbox label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+  #edit-tags, #edit-memo {
+    width: 100%;
+    font-size: 14px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: inherit;
+    color: var(--text);
+  }
+  #edit-memo { min-height: 110px; resize: vertical; }
+  #edit-tags:focus, #edit-memo:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #editbox .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+  #editbox .buttons button {
+    font-size: 13px;
+    padding: 7px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    cursor: pointer;
+  }
+  #editbox .buttons button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📦 FileBox</h1>
+  <span class="count" id="count"></span>
+</header>
+<main>
+  <div id="dropzone">
+    <strong>ここにファイルをドラッグ＆ドロップ</strong>
+    またはクリックして選択（複数可）
+    <input type="file" id="fileinput" multiple hidden>
+  </div>
+  <div id="status"></div>
+  <div id="toolbar">
+    <input type="search" id="search" placeholder="ファイル名・タグ・メモで検索…">
+    <div id="tagbar"></div>
+  </div>
+  <table>
+    <thead>
+      <tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th><th></th></tr>
+    </thead>
+    <tbody id="list"></tbody>
+  </table>
+  <div id="empty" hidden></div>
+</main>
+
+<div id="overlay" class="overlay">
+  <div id="panel">
+    <div id="panel-head">
+      <span id="panel-title"></span>
+      <a id="panel-download" href="#">ダウンロード</a>
+      <a id="panel-newtab" href="#" target="_blank" rel="noopener">新しいタブで開く</a>
+      <button id="panel-close">閉じる ✕</button>
+    </div>
+    <div id="panel-body"></div>
+  </div>
+</div>
+
+<div id="edit-overlay" class="overlay">
+  <div id="editbox">
+    <h2 id="edit-title"></h2>
+    <div>
+      <label for="edit-tags">タグ（カンマ区切り）</label>
+      <input type="text" id="edit-tags" placeholder="例: 領収書, 2026, 仕事">
+    </div>
+    <div>
+      <label for="edit-memo">メモ</label>
+      <textarea id="edit-memo" placeholder="このファイルについてのメモ…"></textarea>
+    </div>
+    <div class="buttons">
+      <button id="edit-cancel">キャンセル</button>
+      <button id="edit-save" class="primary">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const dropzone = $('dropzone');
+const fileinput = $('fileinput');
+const statusEl = $('status');
+const listEl = $('list');
+
+const TEXT_EXT = new Set(['txt','md','csv','tsv','log','json','xml','yaml','yml','js','mjs','ts','tsx','jsx','css','html','htm','py','rb','go','rs','java','c','h','cpp','sh','sql','ini','toml','conf']);
+const IMAGE_EXT = new Set(['png','jpg','jpeg','gif','webp','svg','bmp','ico','avif']);
+const VIDEO_EXT = new Set(['mp4','webm','mov','m4v','ogv']);
+const AUDIO_EXT = new Set(['mp3','wav','ogg','m4a','flac','aac']);
+
+let allFiles = [];
+let query = '';
+let activeTag = null;
+
+function extOf(name) {
+  const i = name.lastIndexOf('.');
+  return i < 0 ? '' : name.slice(i + 1).toLowerCase();
+}
+function kindOf(name) {
+  const e = extOf(name);
+  if (IMAGE_EXT.has(e)) return 'image';
+  if (VIDEO_EXT.has(e)) return 'video';
+  if (AUDIO_EXT.has(e)) return 'audio';
+  if (e === 'pdf') return 'pdf';
+  if (TEXT_EXT.has(e)) return 'text';
+  return 'other';
+}
+function fmtSize(n) {
+  if (n < 1024) return n + ' B';
+  const units = ['KB','MB','GB','TB'];
+  let u = -1;
+  do { n /= 1024; u++; } while (n >= 1024 && u < units.length - 1);
+  return n.toFixed(n >= 10 ? 0 : 1) + ' ' + units[u];
+}
+function fmtDate(ms) {
+  return new Date(ms).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
+}
+function fileUrl(name, download) {
+  return '/files/' + encodeURIComponent(name) + (download ? '?download' : '');
+}
+
+function matches(f) {
+  if (activeTag && !f.tags.includes(activeTag)) return false;
+  if (!query) return true;
+  const q = query.toLowerCase();
+  return f.name.toLowerCase().includes(q)
+    || f.memo.toLowerCase().includes(q)
+    || f.tags.some((t) => t.toLowerCase().includes(q));
+}
+
+function toggleTag(tag) {
+  activeTag = tag === activeTag ? null : tag;
+  render();
+}
+
+function render() {
+  const files = allFiles.filter(matches);
+  const filtered = files.length !== allFiles.length;
+  $('count').textContent = allFiles.length
+    ? (filtered ? `${files.length} / ${allFiles.length} 件` : `${allFiles.length} 件`)
+    : '';
+
+  // tag cloud: every known tag with usage count, active one highlighted
+  const tagCounts = new Map();
+  for (const f of allFiles) for (const t of f.tags) tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
+  $('tagbar').replaceChildren(...[...tagCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'))
+    .map(([tag, n]) => {
+      const el = document.createElement('span');
+      el.className = 'tag' + (tag === activeTag ? ' active' : '');
+      el.textContent = `${tag} (${n})`;
+      el.addEventListener('click', () => toggleTag(tag));
+      return el;
+    }));
+
+  const empty = $('empty');
+  empty.hidden = files.length > 0;
+  if (!files.length) {
+    empty.textContent = allFiles.length
+      ? '検索条件に一致するファイルがありません。'
+      : 'まだファイルがありません。上のエリアからアップロードしてください。';
+  }
+
+  listEl.replaceChildren(...files.map((f) => {
+    const tr = document.createElement('tr');
+
+    const name = document.createElement('td');
+    name.className = 'name';
+    const link = document.createElement('a');
+    link.className = 'filelink';
+    link.href = fileUrl(f.name);
+    link.textContent = f.name;
+    link.addEventListener('click', (ev) => { ev.preventDefault(); openPreview(f.name); });
+    name.appendChild(link);
+    if (f.tags.length || f.memo) {
+      const metaLine = document.createElement('div');
+      metaLine.className = 'meta-line';
+      for (const t of f.tags) {
+        const chip = document.createElement('span');
+        chip.className = 'tag small' + (t === activeTag ? ' active' : '');
+        chip.textContent = t;
+        chip.addEventListener('click', () => toggleTag(t));
+        metaLine.appendChild(chip);
+      }
+      if (f.memo) {
+        const memo = document.createElement('span');
+        memo.className = 'memo';
+        const firstLine = f.memo.split('\n')[0];
+        memo.textContent = firstLine.length > 80 ? firstLine.slice(0, 80) + '…' : firstLine;
+        memo.title = f.memo;
+        metaLine.appendChild(memo);
+      }
+      name.appendChild(metaLine);
+    }
+
+    const size = document.createElement('td');
+    size.className = 'size';
+    size.textContent = fmtSize(f.size);
+
+    const mtime = document.createElement('td');
+    mtime.className = 'mtime';
+    mtime.textContent = fmtDate(f.mtime);
+
+    const actions = document.createElement('td');
+    actions.className = 'actions';
+    const edit = document.createElement('button');
+    edit.textContent = '編集';
+    edit.addEventListener('click', () => openEdit(f));
+    const dl = document.createElement('a');
+    dl.href = fileUrl(f.name, true);
+    dl.textContent = 'DL';
+    const del = document.createElement('button');
+    del.className = 'delete';
+    del.textContent = '削除';
+    del.addEventListener('click', () => removeFile(f.name));
+    actions.append(edit, dl, del);
+
+    tr.append(name, size, mtime, actions);
+    return tr;
+  }));
+}
+
+async function refresh() {
+  const res = await fetch('/api/files');
+  ({ files: allFiles } = await res.json());
+  render();
+}
+
+async function uploadFiles(files) {
+  if (!files.length) return;
+  const form = new FormData();
+  for (const f of files) form.append('files', f);
+  statusEl.className = '';
+  statusEl.textContent = files.length + ' 件をアップロード中…';
+  try {
+    const res = await fetch('/api/upload', { method: 'POST', body: form });
+    if (!res.ok) throw new Error((await res.json()).error || res.status);
+    const { uploaded } = await res.json();
+    statusEl.textContent = 'アップロード完了: ' + uploaded.join(', ');
+    await refresh();
+  } catch (err) {
+    statusEl.className = 'error';
+    statusEl.textContent = 'アップロード失敗: ' + err.message;
+  }
+}
+
+async function removeFile(name) {
+  if (!confirm('「' + name + '」を削除しますか？')) return;
+  await fetch('/api/files/' + encodeURIComponent(name), { method: 'DELETE' });
+  await refresh();
+}
+
+/* ---- tag & memo editing ---- */
+let editing = null;
+
+function openEdit(f) {
+  editing = f.name;
+  $('edit-title').textContent = f.name;
+  $('edit-tags').value = f.tags.join(', ');
+  $('edit-memo').value = f.memo;
+  $('edit-overlay').classList.add('open');
+  $('edit-tags').focus();
+}
+function closeEdit() {
+  editing = null;
+  $('edit-overlay').classList.remove('open');
+}
+async function saveEdit() {
+  if (!editing) return;
+  const tags = $('edit-tags').value.split(/[,、]/).map((t) => t.trim()).filter(Boolean);
+  const memo = $('edit-memo').value;
+  const res = await fetch('/api/files/' + encodeURIComponent(editing) + '/meta', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tags, memo }),
+  });
+  if (!res.ok) {
+    alert('保存に失敗しました');
+    return;
+  }
+  closeEdit();
+  await refresh();
+}
+$('edit-save').addEventListener('click', saveEdit);
+$('edit-cancel').addEventListener('click', closeEdit);
+$('edit-overlay').addEventListener('click', (ev) => { if (ev.target === $('edit-overlay')) closeEdit(); });
+
+/* ---- preview ---- */
+async function openPreview(name) {
+  const body = $('panel-body');
+  $('panel-title').textContent = name;
+  $('panel-download').href = fileUrl(name, true);
+  $('panel-newtab').href = fileUrl(name);
+  body.replaceChildren();
+  body.className = '';
+  const url = fileUrl(name);
+  const kind = kindOf(name);
+  if (kind === 'image') {
+    const el = document.createElement('img');
+    el.src = url;
+    body.appendChild(el);
+  } else if (kind === 'video') {
+    const el = document.createElement('video');
+    el.src = url;
+    el.controls = true;
+    el.autoplay = true;
+    body.appendChild(el);
+  } else if (kind === 'audio') {
+    const el = document.createElement('audio');
+    el.src = url;
+    el.controls = true;
+    body.appendChild(el);
+  } else if (kind === 'pdf') {
+    const el = document.createElement('iframe');
+    el.src = url;
+    body.className = 'light';
+    body.appendChild(el);
+  } else if (kind === 'text') {
+    body.className = 'light';
+    const pre = document.createElement('pre');
+    pre.textContent = '読み込み中…';
+    body.appendChild(pre);
+    const text = await fetch(url).then((r) => r.text());
+    pre.textContent = text.length > 2_000_000 ? text.slice(0, 2_000_000) + '\n…(以下省略)' : text;
+  } else {
+    const div = document.createElement('div');
+    div.className = 'fallback';
+    div.innerHTML = 'このファイル形式はブラウザでプレビューできません。<br><br>';
+    const a = document.createElement('a');
+    a.href = fileUrl(name, true);
+    a.textContent = 'ダウンロードする';
+    div.appendChild(a);
+    body.appendChild(div);
+  }
+  $('overlay').classList.add('open');
+}
+
+function closePreview() {
+  $('overlay').classList.remove('open');
+  $('panel-body').replaceChildren(); // stop any playing media
+}
+$('panel-close').addEventListener('click', closePreview);
+$('overlay').addEventListener('click', (ev) => { if (ev.target === $('overlay')) closePreview(); });
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    closePreview();
+    closeEdit();
+  }
+});
+
+/* ---- search ---- */
+$('search').addEventListener('input', (ev) => {
+  query = ev.target.value.trim();
+  render();
+});
+
+/* ---- upload wiring ---- */
+dropzone.addEventListener('click', () => fileinput.click());
+fileinput.addEventListener('change', () => { uploadFiles([...fileinput.files]); fileinput.value = ''; });
+['dragenter','dragover'].forEach((t) => dropzone.addEventListener(t, (ev) => {
+  ev.preventDefault();
+  dropzone.classList.add('dragover');
+}));
+['dragleave','drop'].forEach((t) => dropzone.addEventListener(t, (ev) => {
+  ev.preventDefault();
+  dropzone.classList.remove('dragover');
+}));
+dropzone.addEventListener('drop', (ev) => uploadFiles([...ev.dataTransfer.files]));
+
+refresh();
+</script>
+</body>
+</html>
