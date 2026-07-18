@@ -136,11 +136,15 @@ app.delete('/api/files/:name', async (req, res) => {
   res.json({ deleted: name });
 });
 
+// Always answer API errors with JSON so the frontend can show the cause
+// (the Express default handler returns HTML, which the client can't parse).
 app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
   if (err instanceof multer.MulterError) {
     return res.status(400).json({ error: err.code });
   }
-  next(err);
+  console.error(err);
+  res.status(500).json({ error: err.message || 'internal error' });
 });
 
 app.use(express.static(path.join(__dirname, 'public')));

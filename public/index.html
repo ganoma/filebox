@@ -419,10 +419,19 @@ async function uploadFiles(files) {
   statusEl.className = '';
   statusEl.textContent = files.length + ' 件をアップロード中…';
   try {
-    const res = await fetch('/api/upload', { method: 'POST', body: form });
-    if (!res.ok) throw new Error((await res.json()).error || res.status);
-    const { uploaded } = await res.json();
-    statusEl.textContent = 'アップロード完了: ' + uploaded.join(', ');
+    let res;
+    try {
+      res = await fetch('/api/upload', { method: 'POST', body: form });
+    } catch {
+      throw new Error('サーバーに接続できません。FileBoxのサーバーが起動しているか確認してください。');
+    }
+    // Parse defensively: an error response may be HTML rather than JSON.
+    const raw = await res.text();
+    let data;
+    try { data = JSON.parse(raw); } catch { data = null; }
+    if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status} ${res.statusText}`);
+    if (!data) throw new Error('サーバーの応答を解釈できません（別のアプリが同じポートで動いていませんか？）');
+    statusEl.textContent = 'アップロード完了: ' + data.uploaded.join(', ');
     await refresh();
   } catch (err) {
     statusEl.className = 'error';
