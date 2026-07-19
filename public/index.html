@@ -86,6 +86,23 @@
   }
   th, td { padding: 10px 14px; text-align: left; font-size: 14px; border-top: 1px solid var(--border); vertical-align: top; }
   thead th { border-top: none; background: #fafbfc; color: var(--muted); font-size: 12px; font-weight: 600; }
+  td.name .name-wrap { display: flex; gap: 10px; align-items: flex-start; }
+  td.name .thumb, td.name .file-icon {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  td.name .thumb { object-fit: cover; background: #fff; }
+  td.name .file-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    background: var(--bg);
+  }
   td.name a.filelink { color: var(--accent); text-decoration: none; font-weight: 500; word-break: break-all; }
   td.name a.filelink:hover { text-decoration: underline; }
   td.name .meta-line { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
@@ -352,12 +369,33 @@ function render() {
 
     const name = document.createElement('td');
     name.className = 'name';
+    const wrap = document.createElement('div');
+    wrap.className = 'name-wrap';
+    const kind = kindOf(f.name);
+    let visual;
+    if (kind === 'image') {
+      visual = document.createElement('img');
+      visual.className = 'thumb';
+      visual.src = fileUrl(f.name);
+      visual.alt = f.name;
+      visual.loading = 'lazy';
+      visual.decoding = 'async';
+    } else {
+      visual = document.createElement('div');
+      visual.className = 'file-icon';
+      visual.textContent = { video: '🎬', audio: '🎵', pdf: '📕', text: '📄' }[kind] ?? '📦';
+    }
+    visual.addEventListener('click', () => openPreview(f.name));
+    wrap.appendChild(visual);
+    const nameBody = document.createElement('div');
+    wrap.appendChild(nameBody);
+    name.appendChild(wrap);
     const link = document.createElement('a');
     link.className = 'filelink';
     link.href = fileUrl(f.name);
     link.textContent = f.name;
     link.addEventListener('click', (ev) => { ev.preventDefault(); openPreview(f.name); });
-    name.appendChild(link);
+    nameBody.appendChild(link);
     if (f.tags.length || f.memo) {
       const metaLine = document.createElement('div');
       metaLine.className = 'meta-line';
@@ -376,7 +414,7 @@ function render() {
         memo.title = f.memo;
         metaLine.appendChild(memo);
       }
-      name.appendChild(metaLine);
+      nameBody.appendChild(metaLine);
     }
 
     const size = document.createElement('td');

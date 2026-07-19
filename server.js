@@ -10,6 +10,14 @@ const PORT = Number(process.env.PORT) || 3100;
 const MAX_FILE_SIZE = 500 * 1024 * 1024; // 500 MB
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
+try {
+  fs.accessSync(DATA_DIR, fs.constants.W_OK);
+} catch {
+  console.error(
+    `WARNING: ${DATA_DIR} is not writable by uid ${process.getuid?.()} — uploads will fail with EACCES.\n` +
+    'If this is a bind mount created by Docker, fix the owner on the host: sudo chown -R 1000:1000 <host data dir>'
+  );
+}
 
 // Tags and memos live in a dotfile inside DATA_DIR so they persist in the
 // same volume as the files themselves (dotfiles are excluded from listings).
