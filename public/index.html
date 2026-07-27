@@ -51,8 +51,26 @@
   #status.error { color: var(--danger); }
 
   #toolbar { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+  #toolbar .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #viewtoggle {
+    flex: none;
+    display: flex;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  #viewtoggle button {
+    font-size: 13px;
+    padding: 8px 14px;
+    border: none;
+    background: var(--card);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  #viewtoggle button + button { border-left: 1px solid var(--border); }
+  #viewtoggle button.active { background: var(--accent); color: #fff; }
   #search {
-    width: 100%;
+    flex: 1 1 200px;
     padding: 9px 14px;
     font-size: 14px;
     border: 1px solid var(--border);
@@ -76,9 +94,10 @@
   .tag.active { background: var(--accent); color: #fff; }
   .tag.small { font-size: 11px; padding: 1px 8px; }
 
-  /* One card per file. On a phone this collapses to a single column, so the
-     image spans the full content width; wider screens get 2-3 columns. */
-  #list {
+  /* Grid view: one card per file. On a phone this collapses to a single
+     column, so the image spans the full content width; wider screens get
+     2-3 columns. */
+  #list.grid-view {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
     align-items: start;
@@ -144,6 +163,74 @@
   }
   .card .footer button.delete { color: var(--danger); }
   .card .footer a:hover, .card .footer button:hover { background: var(--bg); }
+
+  /* List view: compact table, small square thumbnails. */
+  .list-view table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .list-view th, .list-view td {
+    padding: 10px 14px;
+    text-align: left;
+    font-size: 14px;
+    border-top: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .list-view thead th {
+    border-top: none;
+    background: #fafbfc;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .list-view td.name .name-wrap { display: flex; gap: 10px; align-items: flex-start; }
+  .list-view .thumb, .list-view .file-icon {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .list-view .thumb { object-fit: cover; background: #f0f2f5; }
+  .list-view .file-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    background: var(--bg);
+  }
+  .list-view a.filelink { color: var(--accent); text-decoration: none; font-weight: 500; word-break: break-all; }
+  .list-view a.filelink:hover { text-decoration: underline; }
+  .list-view .meta-line { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .list-view .memo { color: var(--muted); font-size: 12px; word-break: break-all; }
+  .list-view td.size, .list-view td.mtime { color: var(--muted); white-space: nowrap; }
+  .list-view td.actions { white-space: nowrap; text-align: right; }
+  .list-view td.actions a, .list-view td.actions button {
+    font-size: 12px;
+    margin-left: 6px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .list-view td.actions button.delete { color: var(--danger); }
+  .list-view td.actions a:hover, .list-view td.actions button:hover { background: var(--bg); }
+  .list-view .stats { display: none; }
+  /* On a phone the size/date columns don't fit; fold them into the name cell. */
+  @media (max-width: 620px) {
+    .list-view th.size, .list-view th.mtime, .list-view td.size, .list-view td.mtime { display: none; }
+    .list-view .stats { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+    .list-view th, .list-view td { padding: 8px 10px; }
+    .list-view td.actions a, .list-view td.actions button { margin-left: 4px; padding: 4px 7px; }
+  }
   #empty { text-align: center; color: var(--muted); padding: 30px; }
 
   /* modal shells (preview + edit) */
@@ -259,7 +346,13 @@
   </div>
   <div id="status"></div>
   <div id="toolbar">
-    <input type="search" id="search" placeholder="ファイル名・タグ・メモで検索…">
+    <div class="row">
+      <input type="search" id="search" placeholder="ファイル名・タグ・メモで検索…">
+      <div id="viewtoggle">
+        <button type="button" data-view="list">☰ リスト</button>
+        <button type="button" data-view="grid">▦ グリッド</button>
+      </div>
+    </div>
     <div id="tagbar"></div>
   </div>
   <div id="list"></div>
@@ -311,6 +404,8 @@ const AUDIO_EXT = new Set(['mp3','wav','ogg','m4a','flac','aac']);
 let allFiles = [];
 let query = '';
 let activeTag = null;
+// 'grid' (large images) or 'list' (compact table); remembered per browser.
+let view = localStorage.getItem('filebox.view') === 'list' ? 'list' : 'grid';
 
 function extOf(name) {
   const i = name.lastIndexOf('.');
@@ -381,87 +476,166 @@ function render() {
       : 'まだファイルがありません。上のエリアからアップロードしてください。';
   }
 
-  listEl.replaceChildren(...files.map((f) => {
+  listEl.className = view === 'list' ? 'list-view' : 'grid-view';
+  listEl.replaceChildren(...(view === 'list' ? [buildTable(files)] : buildCards(files)));
+}
+
+/* ---- shared row/card pieces ---- */
+const KIND_ICON = { video: '🎬', audio: '🎵', pdf: '📕', text: '📄' };
+
+function buildVisual(f) {
+  const kind = kindOf(f.name);
+  if (kind === 'image') {
+    const thumb = document.createElement('img');
+    thumb.className = 'thumb';
+    thumb.src = fileUrl(f.name);
+    thumb.alt = f.name;
+    thumb.loading = 'lazy';
+    thumb.decoding = 'async';
+    thumb.addEventListener('click', () => openPreview(f.name));
+    return thumb;
+  }
+  const icon = document.createElement('div');
+  icon.className = 'file-icon';
+  icon.textContent = KIND_ICON[kind] ?? '📦';
+  icon.addEventListener('click', () => openPreview(f.name));
+  return icon;
+}
+
+function buildNameLink(f) {
+  const link = document.createElement('a');
+  link.className = 'filelink';
+  link.href = fileUrl(f.name);
+  link.textContent = f.name;
+  link.addEventListener('click', (ev) => { ev.preventDefault(); openPreview(f.name); });
+  return link;
+}
+
+// Tag chips plus the first line of the memo; null when the file has neither.
+function buildMetaLine(f) {
+  if (!f.tags.length && !f.memo) return null;
+  const metaLine = document.createElement('div');
+  metaLine.className = 'meta-line';
+  for (const t of f.tags) {
+    const chip = document.createElement('span');
+    chip.className = 'tag small' + (t === activeTag ? ' active' : '');
+    chip.textContent = t;
+    chip.addEventListener('click', () => toggleTag(t));
+    metaLine.appendChild(chip);
+  }
+  if (f.memo) {
+    const memo = document.createElement('span');
+    memo.className = 'memo';
+    const firstLine = f.memo.split('\n')[0];
+    memo.textContent = firstLine.length > 80 ? firstLine.slice(0, 80) + '…' : firstLine;
+    memo.title = f.memo;
+    metaLine.appendChild(memo);
+  }
+  return metaLine;
+}
+
+function buildActionEls(f) {
+  const edit = document.createElement('button');
+  edit.textContent = '編集';
+  edit.addEventListener('click', () => openEdit(f));
+  const dl = document.createElement('a');
+  dl.href = fileUrl(f.name, true);
+  dl.textContent = 'DL';
+  const del = document.createElement('button');
+  del.className = 'delete';
+  del.textContent = '削除';
+  del.addEventListener('click', () => removeFile(f.name));
+  return [edit, dl, del];
+}
+
+function buildStats(f) {
+  const stats = document.createElement('span');
+  stats.className = 'stats';
+  stats.textContent = `${fmtSize(f.size)} · ${fmtDate(f.mtime)}`;
+  return stats;
+}
+
+/* ---- grid view ---- */
+function buildCards(files) {
+  return files.map((f) => {
     const card = document.createElement('div');
     card.className = 'card';
-
-    const kind = kindOf(f.name);
     const body = document.createElement('div');
     body.className = 'card-body';
-
-    if (kind === 'image') {
-      const thumb = document.createElement('img');
-      thumb.className = 'thumb';
-      thumb.src = fileUrl(f.name);
-      thumb.alt = f.name;
-      thumb.loading = 'lazy';
-      thumb.decoding = 'async';
-      thumb.addEventListener('click', () => openPreview(f.name));
-      card.appendChild(thumb);
-    } else {
-      const icon = document.createElement('div');
-      icon.className = 'file-icon';
-      icon.textContent = { video: '🎬', audio: '🎵', pdf: '📕', text: '📄' }[kind] ?? '📦';
-      icon.addEventListener('click', () => openPreview(f.name));
-      body.appendChild(icon);
-    }
+    const visual = buildVisual(f);
+    // Images get a full-width banner above the body; other kinds a small
+    // icon inside it, so text files stay compact.
+    (visual.tagName === 'IMG' ? card : body).appendChild(visual);
     card.appendChild(body);
 
     const text = document.createElement('div');
     text.className = 'text';
     body.appendChild(text);
-
-    const link = document.createElement('a');
-    link.className = 'filelink';
-    link.href = fileUrl(f.name);
-    link.textContent = f.name;
-    link.addEventListener('click', (ev) => { ev.preventDefault(); openPreview(f.name); });
-    text.appendChild(link);
-
-    if (f.tags.length || f.memo) {
-      const metaLine = document.createElement('div');
-      metaLine.className = 'meta-line';
-      for (const t of f.tags) {
-        const chip = document.createElement('span');
-        chip.className = 'tag small' + (t === activeTag ? ' active' : '');
-        chip.textContent = t;
-        chip.addEventListener('click', () => toggleTag(t));
-        metaLine.appendChild(chip);
-      }
-      if (f.memo) {
-        const memo = document.createElement('span');
-        memo.className = 'memo';
-        const firstLine = f.memo.split('\n')[0];
-        memo.textContent = firstLine.length > 80 ? firstLine.slice(0, 80) + '…' : firstLine;
-        memo.title = f.memo;
-        metaLine.appendChild(memo);
-      }
-      text.appendChild(metaLine);
-    }
+    text.appendChild(buildNameLink(f));
+    const metaLine = buildMetaLine(f);
+    if (metaLine) text.appendChild(metaLine);
 
     const footer = document.createElement('div');
     footer.className = 'footer';
-    const stats = document.createElement('span');
-    stats.className = 'stats';
-    stats.textContent = `${fmtSize(f.size)} · ${fmtDate(f.mtime)}`;
-    const edit = document.createElement('button');
-    edit.textContent = '編集';
-    edit.addEventListener('click', () => openEdit(f));
-    const dl = document.createElement('a');
-    dl.href = fileUrl(f.name, true);
-    dl.textContent = 'DL';
-    const del = document.createElement('button');
-    del.className = 'delete';
-    del.textContent = '削除';
-    del.addEventListener('click', () => removeFile(f.name));
     const btns = document.createElement('div');
     btns.className = 'btns';
-    btns.append(edit, dl, del);
-    footer.append(stats, btns);
+    btns.append(...buildActionEls(f));
+    footer.append(buildStats(f), btns);
     text.appendChild(footer);
 
     return card;
-  }));
+  });
+}
+
+/* ---- list view ---- */
+function buildTable(files) {
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  for (const [label, cls] of [['ファイル名', 'name'], ['サイズ', 'size'], ['更新日時', 'mtime'], ['', 'actions']]) {
+    const th = document.createElement('th');
+    th.className = cls;
+    th.textContent = label;
+    headRow.appendChild(th);
+  }
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement('tbody');
+  for (const f of files) {
+    const tr = document.createElement('tr');
+
+    const name = document.createElement('td');
+    name.className = 'name';
+    const wrap = document.createElement('div');
+    wrap.className = 'name-wrap';
+    wrap.appendChild(buildVisual(f));
+    const text = document.createElement('div');
+    wrap.appendChild(text);
+    name.appendChild(wrap);
+    text.appendChild(buildNameLink(f));
+    const metaLine = buildMetaLine(f);
+    if (metaLine) text.appendChild(metaLine);
+    // Only visible on narrow screens, where the size/date columns are hidden.
+    text.appendChild(buildStats(f));
+
+    const size = document.createElement('td');
+    size.className = 'size';
+    size.textContent = fmtSize(f.size);
+
+    const mtime = document.createElement('td');
+    mtime.className = 'mtime';
+    mtime.textContent = fmtDate(f.mtime);
+
+    const actions = document.createElement('td');
+    actions.className = 'actions';
+    actions.append(...buildActionEls(f));
+
+    tr.append(name, size, mtime, actions);
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  return table;
 }
 
 async function refresh() {
@@ -601,11 +775,24 @@ document.addEventListener('keydown', (ev) => {
   }
 });
 
-/* ---- search ---- */
+/* ---- search & view toggle ---- */
 $('search').addEventListener('input', (ev) => {
   query = ev.target.value.trim();
   render();
 });
+
+function setView(next) {
+  view = next;
+  localStorage.setItem('filebox.view', next);
+  for (const b of $('viewtoggle').querySelectorAll('button')) {
+    b.classList.toggle('active', b.dataset.view === next);
+  }
+  render();
+}
+for (const b of $('viewtoggle').querySelectorAll('button')) {
+  b.addEventListener('click', () => setView(b.dataset.view));
+}
+setView(view);
 
 /* ---- upload wiring ---- */
 dropzone.addEventListener('click', () => fileinput.click());
