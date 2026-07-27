@@ -76,42 +76,64 @@
   .tag.active { background: var(--accent); color: #fff; }
   .tag.small { font-size: 11px; padding: 1px 8px; }
 
-  table {
-    width: 100%;
-    border-collapse: collapse;
+  /* One card per file. On a phone this collapses to a single column, so the
+     image spans the full content width; wider screens get 2-3 columns. */
+  #list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    align-items: start;
+    gap: 14px;
+  }
+  .card {
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: 12px;
     overflow: hidden;
   }
-  th, td { padding: 10px 14px; text-align: left; font-size: 14px; border-top: 1px solid var(--border); vertical-align: top; }
-  thead th { border-top: none; background: #fafbfc; color: var(--muted); font-size: 12px; font-weight: 600; }
-  td.name .name-wrap { display: flex; gap: 10px; align-items: flex-start; }
-  td.name .thumb, td.name .file-icon {
-    flex: none;
-    width: 48px;
-    height: 48px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    cursor: pointer;
+  .card .thumb {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 460px;
+    object-fit: contain;
+    background: #f0f2f5;
+    border-bottom: 1px solid var(--border);
+    cursor: zoom-in;
   }
-  td.name .thumb { object-fit: cover; background: #fff; }
-  td.name .file-icon {
+  /* Non-image files stay compact: a small icon beside the name instead of
+     the full-width banner an image gets. */
+  .card .file-icon {
+    flex: none;
     display: flex;
     align-items: center;
     justify-content: center;
+    width: 42px;
+    height: 42px;
     font-size: 22px;
     background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
   }
-  td.name a.filelink { color: var(--accent); text-decoration: none; font-weight: 500; word-break: break-all; }
-  td.name a.filelink:hover { text-decoration: underline; }
-  td.name .meta-line { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-  td.name .memo { color: var(--muted); font-size: 12px; word-break: break-all; }
-  td.size, td.mtime { color: var(--muted); white-space: nowrap; }
-  td.actions { white-space: nowrap; text-align: right; }
-  td.actions a, td.actions button {
+  .card-body { padding: 11px 14px 13px; display: flex; gap: 10px; }
+  .card-body .text { flex: 1; min-width: 0; }
+  .card a.filelink { color: var(--accent); text-decoration: none; font-weight: 500; word-break: break-all; }
+  .card a.filelink:hover { text-decoration: underline; }
+  .card .meta-line { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .card .memo { color: var(--muted); font-size: 12px; word-break: break-all; }
+  .card .footer {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .card .stats { color: var(--muted); font-size: 12px; margin-right: auto; white-space: nowrap; }
+  /* Keep the three buttons together so a narrow card wraps them as a group
+     rather than dropping 削除 onto its own line. */
+  .card .btns { display: flex; gap: 6px; margin-left: auto; }
+  .card .footer a, .card .footer button {
     font-size: 12px;
-    margin-left: 6px;
     padding: 4px 10px;
     border-radius: 6px;
     border: 1px solid var(--border);
@@ -120,8 +142,8 @@
     text-decoration: none;
     cursor: pointer;
   }
-  td.actions button.delete { color: var(--danger); }
-  td.actions a:hover, td.actions button:hover { background: var(--bg); }
+  .card .footer button.delete { color: var(--danger); }
+  .card .footer a:hover, .card .footer button:hover { background: var(--bg); }
   #empty { text-align: center; color: var(--muted); padding: 30px; }
 
   /* modal shells (preview + edit) */
@@ -240,12 +262,7 @@
     <input type="search" id="search" placeholder="ファイル名・タグ・メモで検索…">
     <div id="tagbar"></div>
   </div>
-  <table>
-    <thead>
-      <tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th><th></th></tr>
-    </thead>
-    <tbody id="list"></tbody>
-  </table>
+  <div id="list"></div>
   <div id="empty" hidden></div>
 </main>
 
@@ -365,37 +382,42 @@ function render() {
   }
 
   listEl.replaceChildren(...files.map((f) => {
-    const tr = document.createElement('tr');
+    const card = document.createElement('div');
+    card.className = 'card';
 
-    const name = document.createElement('td');
-    name.className = 'name';
-    const wrap = document.createElement('div');
-    wrap.className = 'name-wrap';
     const kind = kindOf(f.name);
-    let visual;
+    const body = document.createElement('div');
+    body.className = 'card-body';
+
     if (kind === 'image') {
-      visual = document.createElement('img');
-      visual.className = 'thumb';
-      visual.src = fileUrl(f.name);
-      visual.alt = f.name;
-      visual.loading = 'lazy';
-      visual.decoding = 'async';
+      const thumb = document.createElement('img');
+      thumb.className = 'thumb';
+      thumb.src = fileUrl(f.name);
+      thumb.alt = f.name;
+      thumb.loading = 'lazy';
+      thumb.decoding = 'async';
+      thumb.addEventListener('click', () => openPreview(f.name));
+      card.appendChild(thumb);
     } else {
-      visual = document.createElement('div');
-      visual.className = 'file-icon';
-      visual.textContent = { video: '🎬', audio: '🎵', pdf: '📕', text: '📄' }[kind] ?? '📦';
+      const icon = document.createElement('div');
+      icon.className = 'file-icon';
+      icon.textContent = { video: '🎬', audio: '🎵', pdf: '📕', text: '📄' }[kind] ?? '📦';
+      icon.addEventListener('click', () => openPreview(f.name));
+      body.appendChild(icon);
     }
-    visual.addEventListener('click', () => openPreview(f.name));
-    wrap.appendChild(visual);
-    const nameBody = document.createElement('div');
-    wrap.appendChild(nameBody);
-    name.appendChild(wrap);
+    card.appendChild(body);
+
+    const text = document.createElement('div');
+    text.className = 'text';
+    body.appendChild(text);
+
     const link = document.createElement('a');
     link.className = 'filelink';
     link.href = fileUrl(f.name);
     link.textContent = f.name;
     link.addEventListener('click', (ev) => { ev.preventDefault(); openPreview(f.name); });
-    nameBody.appendChild(link);
+    text.appendChild(link);
+
     if (f.tags.length || f.memo) {
       const metaLine = document.createElement('div');
       metaLine.className = 'meta-line';
@@ -414,19 +436,14 @@ function render() {
         memo.title = f.memo;
         metaLine.appendChild(memo);
       }
-      nameBody.appendChild(metaLine);
+      text.appendChild(metaLine);
     }
 
-    const size = document.createElement('td');
-    size.className = 'size';
-    size.textContent = fmtSize(f.size);
-
-    const mtime = document.createElement('td');
-    mtime.className = 'mtime';
-    mtime.textContent = fmtDate(f.mtime);
-
-    const actions = document.createElement('td');
-    actions.className = 'actions';
+    const footer = document.createElement('div');
+    footer.className = 'footer';
+    const stats = document.createElement('span');
+    stats.className = 'stats';
+    stats.textContent = `${fmtSize(f.size)} · ${fmtDate(f.mtime)}`;
     const edit = document.createElement('button');
     edit.textContent = '編集';
     edit.addEventListener('click', () => openEdit(f));
@@ -437,10 +454,13 @@ function render() {
     del.className = 'delete';
     del.textContent = '削除';
     del.addEventListener('click', () => removeFile(f.name));
-    actions.append(edit, dl, del);
+    const btns = document.createElement('div');
+    btns.className = 'btns';
+    btns.append(edit, dl, del);
+    footer.append(stats, btns);
+    text.appendChild(footer);
 
-    tr.append(name, size, mtime, actions);
-    return tr;
+    return card;
   }));
 }
 
