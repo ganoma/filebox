@@ -93,6 +93,10 @@
   }
   .tag.active { background: var(--accent); color: #fff; }
   .tag.small { font-size: 11px; padding: 1px 8px; }
+  /* 今の絞り込みに追加すると 0 件になるタグ */
+  .tag.dim { opacity: .4; }
+  .tag.clear { background: var(--card); color: var(--muted); border-color: var(--border); }
+  .tagnote { font-size: 11px; color: var(--muted); align-self: center; }
 
   /* Grid view: one card per file. On a phone this collapses to a single
      column, so the image spans the full content width; wider screens get
@@ -403,7 +407,8 @@ const AUDIO_EXT = new Set(['mp3','wav','ogg','m4a','flac','aac']);
 
 let allFiles = [];
 let query = '';
-let activeTag = null;
+// 絞り込みに使うタグ（複数選択可。すべてを含むファイルだけを表示する）
+const activeTags = new Set();
 // 'grid' (large images) or 'list' (compact table); remembered per browser.
 let view = localStorage.getItem('filebox.view') === 'list' ? 'list' : 'grid';
 
@@ -435,7 +440,8 @@ function fileUrl(name, download) {
 }
 
 function matches(f) {
-  if (activeTag && !f.tags.includes(activeTag)) return false;
+  // 選択中のタグを「すべて」持つファイルだけを残す（AND 条件での絞り込み）
+  for (const t of activeTags) if (!f.tags.includes(t)) return false;
   if (!query) return true;
   const q = query.toLowerCase();
   return f.name.toLowerCase().includes(q)
@@ -443,8 +449,15 @@ function matches(f) {
     || f.tags.some((t) => t.toLowerCase().includes(q));
 }
 
+// タグをクリックするたびに絞り込み条件へ追加／解除する
 function toggleTag(tag) {
-  activeTag = tag === activeTag ? null : tag;
+  if (activeTags.has(tag)) activeTags.delete(tag);
+  else activeTags.add(tag);
+  render();
+}
+
+function clearTags() {
+  activeTags.clear();
   render();
 }
 
@@ -455,18 +468,40 @@ function render() {
     ? (filtered ? `${files.length} / ${allFiles.length} 件` : `${allFiles.length} 件`)
     : '';
 
-  // tag cloud: every known tag with usage count, active one highlighted
+  // タグ一覧。並び順は全体の使用数で固定し、選択しても位置が動かないようにする。
+  // 未選択タグの数字は「そのタグを追加したときに残る件数」なので、0 件なら淡色表示。
   const tagCounts = new Map();
   for (const f of allFiles) for (const t of f.tags) tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
-  $('tagbar').replaceChildren(...[...tagCounts.entries()]
+  const narrowedCounts = new Map();
+  for (const f of files) for (const t of f.tags) narrowedCounts.set(t, (narrowedCounts.get(t) ?? 0) + 1);
+
+  const chips = [...tagCounts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'))
-    .map(([tag, n]) => {
+    .map(([tag]) => {
+      const selected = activeTags.has(tag);
+      const n = narrowedCounts.get(tag) ?? 0;
       const el = document.createElement('span');
-      el.className = 'tag' + (tag === activeTag ? ' active' : '');
-      el.textContent = `${tag} (${n})`;
+      el.className = 'tag' + (selected ? ' active' : n === 0 ? ' dim' : '');
+      el.textContent = selected ? `${tag} ✕` : `${tag} (${n})`;
+      el.title = selected ? `「${tag}」の絞り込みを解除` : `「${tag}」を絞り込みに追加`;
       el.addEventListener('click', () => toggleTag(tag));
       return el;
-    }));
+    });
+
+  if (activeTags.size) {
+    const clear = document.createElement('span');
+    clear.className = 'tag clear';
+    clear.textContent = `✕ すべて解除 (${activeTags.size})`;
+    clear.addEventListener('click', clearTags);
+    chips.unshift(clear);
+  }
+  if (activeTags.size > 1) {
+    const note = document.createElement('span');
+    note.className = 'tagnote';
+    note.textContent = 'すべてのタグを含むファイル';
+    chips.splice(1, 0, note);
+  }
+  $('tagbar').replaceChildren(...chips);
 
   const empty = $('empty');
   empty.hidden = files.length > 0;
@@ -518,7 +553,7 @@ function buildMetaLine(f) {
   metaLine.className = 'meta-line';
   for (const t of f.tags) {
     const chip = document.createElement('span');
-    chip.className = 'tag small' + (t === activeTag ? ' active' : '');
+    chip.className = 'tag small' + (activeTags.has(t) ? ' active' : '');
     chip.textContent = t;
     chip.addEventListener('click', () => toggleTag(t));
     metaLine.appendChild(chip);
@@ -641,6 +676,10 @@ function buildTable(files) {
 async function refresh() {
   const res = await fetch('/api/files');
   ({ files: allFiles } = await res.json());
+  // 編集や削除でどのファイルにも付かなくなったタグは選択から外す
+  // （残すと常に 0 件になり、タグ一覧にも出てこないので解除できなくなる）
+  const known = new Set(allFiles.flatMap((f) => f.tags));
+  for (const t of activeTags) if (!known.has(t)) activeTags.delete(t);
   render();
 }
 
